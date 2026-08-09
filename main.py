@@ -7,14 +7,19 @@
 # the UI itself — see streamlit_app.py and render.yaml for the two-service
 # deployment layout (item 14).
 
-import os                                                  # read environment variables (secrets, config)
-import base64                                              # decode the "Authorization: Basic ..." header
-import secrets                                             # constant-time string comparison (timing-attack safe)
+# read environment variables (secrets, config)
+import os
+# decode the "Authorization: Basic ..." header
+import base64
+# constant-time string comparison (timing-attack safe)
+import secrets
 from fastapi import FastAPI, Request
 from fastapi.responses import Response
 from fastapi.middleware.cors import CORSMiddleware
-from contextlib import asynccontextmanager                 # lets us hook startup/shutdown logic into FastAPI
-from auth.auth_routes import router as auth_router          # /auth/signup, /auth/login, /auth/admin-login
+# lets us hook startup/shutdown logic into FastAPI
+from contextlib import asynccontextmanager
+# /auth/signup, /auth/login, /auth/admin-login
+from auth.auth_routes import router as auth_router
 from chat.chat_routes import router as chat_router          # /chat, /upload
 
 
@@ -26,7 +31,8 @@ async def lifespan(app: FastAPI):
     Pinecone is reachable over the network at any time; HuggingFace
     embeddings are called per-request via API, not loaded into RAM.
     """
-    mode = os.getenv("DEPLOYMENT_MODE", "colab")             # "colab" or "production"
+    mode = os.getenv("DEPLOYMENT_MODE",
+                     "colab")             # "colab" or "production"
     print(f"\n✅ MediAssist API starting in {mode.upper()} mode")
 
     try:
@@ -37,9 +43,11 @@ async def lifespan(app: FastAPI):
         print(f"⚠️  Pinecone check failed: {e}")
 
     if not os.getenv("JWT_SECRET_KEY"):
-        print("⚠️  JWT_SECRET_KEY is not set — /auth/login and /auth/admin-login will fail!")
+        print(
+            "⚠️  JWT_SECRET_KEY is not set — /auth/login and /auth/admin-login will fail!")
 
-    yield                                                    # server runs while suspended here
+    # server runs while suspended here
+    yield
     print("👋 Shutting down...")
 
 
@@ -60,7 +68,8 @@ SITE_PASSWORD = os.getenv("SITE_PASSWORD")
 async def site_basic_auth(request: Request, call_next):
     """Every incoming request passes through here first."""
     if not SITE_USERNAME or not SITE_PASSWORD:
-        return await call_next(request)                      # gate disabled if not configured
+        # gate disabled if not configured
+        return await call_next(request)
 
     # Let CORS preflight through unauthenticated — browsers never attach
     # credentials to an OPTIONS request, so gating it just breaks Streamlit's
@@ -68,17 +77,11 @@ async def site_basic_auth(request: Request, call_next):
     if request.method == "OPTIONS":
         return await call_next(request)
 
-    auth_header = request.headers.get("Authorization")
-    if auth_header and auth_header.startswith("Basic "):
-        try:
-            decoded = base64.b64decode(auth_header[6:]).decode("utf-8")
-            user, _, pwd = decoded.partition(":")
-            # secrets.compare_digest avoids leaking timing information
-            if secrets.compare_digest(user, SITE_USERNAME) and \
-                    secrets.compare_digest(pwd, SITE_PASSWORD):
-                return await call_next(request)                # credentials OK — continue to the route
-        except Exception:
-            pass                                               # fall through to 401 below
+    site_header = request.headers.get("X-Site-Auth", "")
+    user, _, pwd = site_header.partition(":")
+    if secrets.compare_digest(user, SITE_USERNAME) and \
+            secrets.compare_digest(pwd, SITE_PASSWORD):
+        return await call_next(request)
 
     return Response(
         status_code=401,
@@ -93,8 +96,10 @@ app.add_middleware(
     allow_origins=["*"], allow_methods=["*"], allow_headers=["*"]
 )
 
-app.include_router(auth_router)                               # mounts /auth/* endpoints
-app.include_router(chat_router)                                # mounts /chat and /upload endpoints
+# mounts /auth/* endpoints
+app.include_router(auth_router)
+# mounts /chat and /upload endpoints
+app.include_router(chat_router)
 
 
 @app.get("/", tags=["Health"])
@@ -141,10 +146,12 @@ async def health_check():
     status_report["groq"] = "✅ key set" if groq_key else "❌ key missing"
 
     # JWT signing key presence
-    status_report["jwt"] = "✅ configured" if os.getenv("JWT_SECRET_KEY") else "❌ JWT_SECRET_KEY missing"
+    status_report["jwt"] = "✅ configured" if os.getenv(
+        "JWT_SECRET_KEY") else "❌ JWT_SECRET_KEY missing"
 
     status_report["live_judge"] = (
-        "✅ enabled" if os.getenv("ENABLE_LIVE_JUDGE", "true").lower() == "true" else "⏸️ disabled"
+        "✅ enabled" if os.getenv(
+            "ENABLE_LIVE_JUDGE", "true").lower() == "true" else "⏸️ disabled"
     )
 
     return status_report

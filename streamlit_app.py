@@ -18,8 +18,8 @@ API_BASE_URL = os.getenv("API_BASE_URL", "http://localhost:8000").rstrip("/")
 # are sent without Basic Auth (matches backend's "gate skipped" behavior).
 SITE_USERNAME = os.getenv("SITE_USERNAME")
 SITE_PASSWORD = os.getenv("SITE_PASSWORD")
-SITE_AUTH = (
-    SITE_USERNAME, SITE_PASSWORD) if SITE_USERNAME and SITE_PASSWORD else None
+SITE_AUTH_HEADERS = {
+    "X-Site-Auth": f"{SITE_USERNAME}:{SITE_PASSWORD}"} if SITE_USERNAME and SITE_PASSWORD else {}
 
 # Fix #3 — single source of truth for the emergency banner text/order
 EMERGENCY_TEXT = "🚨 This is an emergency call 112/911 immediately."
@@ -141,7 +141,7 @@ def logout():
                 headers=auth_headers(),
                 json={"refresh_token": st.session_state.refresh_token},
                 timeout=10,
-                auth=SITE_AUTH,
+                headers=SITE_AUTH_HEADERS,
             )
         except requests.exceptions.RequestException:
             pass  # API unreachable — local logout still proceeds below
@@ -198,16 +198,18 @@ def persist_to_query_params():
 # ─────────────────────────────────────────────────────────────────
 
 def api_post(path: str, **kwargs):
+    headers = {**SITE_AUTH_HEADERS, **kwargs.pop("headers", {})}
     try:
-        return requests.post(f"{API_BASE_URL}{path}", timeout=60, auth=SITE_AUTH, **kwargs)
+        return requests.post(f"{API_BASE_URL}{path}", timeout=60, headers=headers, **kwargs)
     except requests.exceptions.RequestException as e:
         st.error(f"Could not reach the API at {API_BASE_URL}: {e}")
         return None
 
 
 def api_get(path: str, **kwargs):
+    headers = {**SITE_AUTH_HEADERS, **kwargs.pop("headers", {})}
     try:
-        return requests.get(f"{API_BASE_URL}{path}", timeout=30, auth=SITE_AUTH, **kwargs)
+        return requests.get(f"{API_BASE_URL}{path}", timeout=30, headers=headers, **kwargs)
     except requests.exceptions.RequestException as e:
         st.error(f"Could not reach the API at {API_BASE_URL}: {e}")
         return None
@@ -216,7 +218,7 @@ def api_get(path: str, **kwargs):
 @st.cache_data(ttl=15, show_spinner=False)
 def check_backend_status(base_url: str) -> bool:
     try:
-        r = requests.get(f"{base_url}/", timeout=4, auth=SITE_AUTH)
+        r = requests.get(f"{base_url}/", timeout=4, headers=SITE_AUTH_HEADERS)
         return r.status_code == 200
     except requests.exceptions.RequestException:
         return False
@@ -382,6 +384,20 @@ def render_login():
 # ─────────────────────────────────────────────────────────────────
 
 sync_from_query_params()
+
+if SITE_USERNAME and SITE_PASSWORD and not st.session_state.get("site_ok"):
+    st.title("🔒 Restricted Access")
+    with st.form("site_gate"):
+        su = st.text_input("Site Username")
+        sp = st.text_input("Site Password", type="password")
+        if st.form_submit_button("Enter"):
+            import secrets as _s
+            if _s.compare_digest(su, SITE_USERNAME) and _s.compare_digest(sp, SITE_PASSWORD):
+                st.session_state.site_ok = True
+                st.rerun()
+            else:
+                st.error("Invalid site credentials.")
+    st.stop()
 
 if not st.session_state.token:
     render_login()
