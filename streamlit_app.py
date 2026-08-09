@@ -13,10 +13,19 @@ import streamlit as st
 
 API_BASE_URL = os.getenv("API_BASE_URL", "http://localhost:8000").rstrip("/")
 
+# Site-wide Basic Auth gate credentials — must match SITE_USERNAME/SITE_PASSWORD
+# set on the backend. If either is unset here, SITE_AUTH is None and requests
+# are sent without Basic Auth (matches backend's "gate skipped" behavior).
+SITE_USERNAME = os.getenv("SITE_USERNAME")
+SITE_PASSWORD = os.getenv("SITE_PASSWORD")
+SITE_AUTH = (
+    SITE_USERNAME, SITE_PASSWORD) if SITE_USERNAME and SITE_PASSWORD else None
+
 # Fix #3 — single source of truth for the emergency banner text/order
 EMERGENCY_TEXT = "🚨 This is an emergency call 112/911 immediately."
 
-st.set_page_config(page_title="MediAssist — RBAC Medical Chatbot", page_icon="⚕️", layout="wide")
+st.set_page_config(page_title="MediAssist — RBAC Medical Chatbot",
+                   page_icon="⚕️", layout="wide")
 
 ROLE_COLORS = {
     "patient": "#b5651d",
@@ -94,16 +103,16 @@ st.markdown(CUSTOM_CSS, unsafe_allow_html=True)
 defaults = {
     "token": None,
     "refresh_token": None,    # AUDIT FIX: was never stored client-side before,
-                               # so /auth/logout could only ever revoke the
-                               # access token — the refresh token stayed
-                               # valid indefinitely. Now stored so logout()
-                               # can revoke both server-side.
+    # so /auth/logout could only ever revoke the
+    # access token — the refresh token stayed
+    # valid indefinitely. Now stored so logout()
+    # can revoke both server-side.
     "username": None,
     "role": None,
     "session_id": None,       # server-issued conversation-thread id
     "messages": [],           # local display history for the active thread
     "view": "chat",           # "chat" or "history"
-    "pending_question": None, # set by a suggestion-chip click
+    "pending_question": None,  # set by a suggestion-chip click
 }
 for key, value in defaults.items():
     if key not in st.session_state:
@@ -132,6 +141,7 @@ def logout():
                 headers=auth_headers(),
                 json={"refresh_token": st.session_state.refresh_token},
                 timeout=10,
+                auth=SITE_AUTH,
             )
         except requests.exceptions.RequestException:
             pass  # API unreachable — local logout still proceeds below
@@ -189,7 +199,7 @@ def persist_to_query_params():
 
 def api_post(path: str, **kwargs):
     try:
-        return requests.post(f"{API_BASE_URL}{path}", timeout=60, **kwargs)
+        return requests.post(f"{API_BASE_URL}{path}", timeout=60, auth=SITE_AUTH, **kwargs)
     except requests.exceptions.RequestException as e:
         st.error(f"Could not reach the API at {API_BASE_URL}: {e}")
         return None
@@ -197,7 +207,7 @@ def api_post(path: str, **kwargs):
 
 def api_get(path: str, **kwargs):
     try:
-        return requests.get(f"{API_BASE_URL}{path}", timeout=30, **kwargs)
+        return requests.get(f"{API_BASE_URL}{path}", timeout=30, auth=SITE_AUTH, **kwargs)
     except requests.exceptions.RequestException as e:
         st.error(f"Could not reach the API at {API_BASE_URL}: {e}")
         return None
@@ -206,7 +216,7 @@ def api_get(path: str, **kwargs):
 @st.cache_data(ttl=15, show_spinner=False)
 def check_backend_status(base_url: str) -> bool:
     try:
-        r = requests.get(f"{base_url}/", timeout=4)
+        r = requests.get(f"{base_url}/", timeout=4, auth=SITE_AUTH)
         return r.status_code == 200
     except requests.exceptions.RequestException:
         return False
@@ -232,11 +242,13 @@ def try_login(username, password, admin=False):
 
 
 def try_signup(username, password, role):
-    resp = api_post("/auth/signup", json={"username": username, "password": password, "role": role})
+    resp = api_post(
+        "/auth/signup", json={"username": username, "password": password, "role": role})
     if resp is None:
         return
     if resp.status_code == 200:
-        st.success(resp.json().get("message", "Signed up! You can now log in."))
+        st.success(resp.json().get(
+            "message", "Signed up! You can now log in."))
     else:
         st.error(resp.json().get("detail", "Signup failed."))
 
@@ -258,9 +270,11 @@ def send_chat(question: str):
         st.error(resp.json().get("detail", "Something went wrong."))
         return None
     data = resp.json()
-    st.session_state.session_id = data["session_id"]  # keep multi-turn memory going
+    # keep multi-turn memory going
+    st.session_state.session_id = data["session_id"]
     persist_to_query_params()
     return data
+
 
 def stream_words(text: str):
     """Yields the answer word-by-word (with a longer pause at sentence
@@ -274,9 +288,11 @@ def stream_words(text: str):
         else:
             time.sleep(0.035)
 
+
 def send_upload(file, role_tag: str):
     files = {"file": (file.name, file.getvalue(), "application/pdf")}
-    resp = api_post("/upload", headers=auth_headers(), data={"role_tag": role_tag}, files=files)
+    resp = api_post("/upload", headers=auth_headers(),
+                    data={"role_tag": role_tag}, files=files)
     if resp is None:
         return
     if resp.status_code == 200:
@@ -345,7 +361,8 @@ def render_login():
         with tab_signup:
             with st.form("signup_form"):
                 u = st.text_input("Username", key="signup_u")
-                p = st.text_input("Password (min 6 chars)", type="password", key="signup_p")
+                p = st.text_input("Password (min 6 chars)",
+                                  type="password", key="signup_p")
                 role = st.selectbox("Role", ["patient", "nurse", "doctor"])
                 if st.form_submit_button("Create account", use_container_width=True):
                     try_signup(u, p, role)
@@ -354,7 +371,8 @@ def render_login():
         with st.expander("👤 Admin Login"):
             with st.form("admin_form"):
                 u = st.text_input("Admin username", key="admin_u")
-                p = st.text_input("Admin password", type="password", key="admin_p")
+                p = st.text_input("Admin password",
+                                  type="password", key="admin_p")
                 if st.form_submit_button("Admin Sign In", use_container_width=True):
                     try_login(u, p, admin=True)
 
@@ -389,20 +407,24 @@ with st.sidebar:
         unsafe_allow_html=True,
     )
 
-    st.markdown('<div class="ma-nav-label">NAVIGATION</div>', unsafe_allow_html=True)
+    st.markdown('<div class="ma-nav-label">NAVIGATION</div>',
+                unsafe_allow_html=True)
     if st.button("💬  Chat", use_container_width=True,
                  type="primary" if st.session_state.view == "chat" else "secondary"):
         st.session_state.view = "chat"
         st.rerun()
 
-    history_count = len(list_sessions()) if st.session_state.view == "history" else None
-    history_label = "🕐  Chat History" + (f"  ({history_count})" if history_count is not None else "")
+    history_count = len(
+        list_sessions()) if st.session_state.view == "history" else None
+    history_label = "🕐  Chat History" + \
+        (f"  ({history_count})" if history_count is not None else "")
     if st.button(history_label, use_container_width=True,
                  type="primary" if st.session_state.view == "history" else "secondary"):
         st.session_state.view = "history"
         st.rerun()
 
-    st.markdown('<div class="ma-nav-label">SYSTEM</div>', unsafe_allow_html=True)
+    st.markdown('<div class="ma-nav-label">SYSTEM</div>',
+                unsafe_allow_html=True)
     st.markdown(
         '<div class="ma-notice">🎓 Student/academic project — for evaluation purposes only, '
         'not a certified medical product.</div>',
@@ -410,11 +432,13 @@ with st.sidebar:
     )
 
     if st.session_state.role == "admin":
-        st.markdown('<div class="ma-nav-label">ADMIN</div>', unsafe_allow_html=True)
+        st.markdown('<div class="ma-nav-label">ADMIN</div>',
+                    unsafe_allow_html=True)
         with st.expander("📄 Upload a medical PDF"):
             with st.form("upload_form", clear_on_submit=True):
                 pdf_file = st.file_uploader("PDF file", type=["pdf"])
-                role_tag = st.selectbox("Visible to role", ["admin", "doctor", "nurse", "patient"])
+                role_tag = st.selectbox(
+                    "Visible to role", ["admin", "doctor", "nurse", "patient"])
                 if st.form_submit_button("Upload & index"):
                     if pdf_file is None:
                         st.warning("Choose a PDF first.")
@@ -500,8 +524,8 @@ for msg in st.session_state.messages:
         if msg.get("reasoning"):
             with st.expander("Show reasoning (doctor/admin only)"):
                 st.markdown(msg["reasoning"])
-                
-                
+
+
 question = st.chat_input("Ask a medical question...")
 if st.session_state.pending_question:
     question = st.session_state.pending_question
