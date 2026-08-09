@@ -1,0 +1,56 @@
+services:
+  # ── Backend: FastAPI + JWT auth + RAG pipeline ─────────────────
+  - type: web
+    name: mediassist-api
+    env: python
+    plan: free
+    buildCommand: pip install -r requirements.txt
+    startCommand: uvicorn main:app --host 0.0.0.0 --port $PORT
+    envVars:
+      - key: MONGO_URI
+        sync: false
+      - key: DB_NAME
+        value: medical_chatbot
+      - key: GROQ_API_KEY
+        sync: false
+      - key: GROQ_MODEL
+        value: llama-3.1-8b-instant
+      - key: PINECONE_API_KEY
+        sync: false
+      - key: PINECONE_INDEX
+        value: medical-chatbot
+      - key: HF_TOKEN
+        sync: false
+      - key: DEPLOYMENT_MODE
+        value: production        # tells the app to use the HF API, not a local model
+      - key: JWT_SECRET_KEY
+        sync: false             # generate a long random string, e.g. `openssl rand -hex 32`
+      - key: JWT_EXPIRY_MINUTES
+        value: "60"
+      - key: ADMIN_USERNAME
+        sync: false
+      - key: ADMIN_PASSWORD
+        sync: false
+      - key: ENABLE_LIVE_JUDGE
+        value: "true"           # set to "false" to save Groq calls on a tight free-tier quota
+      - key: RAG_TOP_K
+        value: "8"
+      - key: CONVERSATION_TTL_HOURS
+        value: "24"
+      - key: MAX_HISTORY_TURNS
+        value: "3"
+      - key: EXPANSION_CACHE_MAX_ENTRIES
+        value: "500"
+      - key: EXPANSION_CACHE_TTL_SECONDS
+        value: "604800"         # 7 days
+
+  # ── Frontend: Streamlit UI, calls the API above over HTTP ──────
+  - type: web
+    name: mediassist-streamlit
+    env: python
+    plan: free
+    buildCommand: pip install -r requirements.txt
+    startCommand: streamlit run streamlit_app.py --server.port $PORT --server.address 0.0.0.0 --server.headless true
+    envVars:
+      - key: API_BASE_URL
+        value: https://mediassist-api.onrender.com   # update after the backend service's URL is assigned

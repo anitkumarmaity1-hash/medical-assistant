@@ -1,0 +1,32 @@
+# --- Backend (FastAPI) ---
+fastapi
+uvicorn[standard]
+python-dotenv
+pymongo
+certifi
+bcrypt
+python-multipart
+pydantic
+python-jose[cryptography]==3.3.0
+slowapi
+
+# --- RAG / vector store (Pinecone only — no FAISS) ---
+pinecone
+huggingface_hub
+langchain-core
+langchain-community
+langchain-text-splitters
+pymupdf
+rank-bm25
+numpy
+
+# --- LLM ---
+groq
+
+# --- Frontend (Streamlit) ---
+streamlit
+requests
+
+# --- Notebook (embedding pipeline) ---
+nest-asyncio
+pyngrok
