@@ -138,10 +138,9 @@ def logout():
         try:
             requests.post(
                 f"{API_BASE_URL}/auth/logout",
-                headers=auth_headers(),
+                headers={**SITE_AUTH_HEADERS, **auth_headers()},
                 json={"refresh_token": st.session_state.refresh_token},
                 timeout=10,
-                headers=SITE_AUTH_HEADERS,
             )
         except requests.exceptions.RequestException:
             pass  # API unreachable — local logout still proceeds below
