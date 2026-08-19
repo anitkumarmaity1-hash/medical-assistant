@@ -3,8 +3,6 @@
 # (chat/chat_handler.py Step 9), replacing the old offline/batch judge
 # in evaluator.py (items 9, 10). Toggle with ENABLE_LIVE_JUDGE=false in
 # the environment if you need to cut Groq calls for free-tier quota
-# (item 13).
-#
 # AUDIT FIXES:
 #   STEP4 item 2 — the judge now uses GROQ_JUDGE_MODEL, a different
 #     model (typically smaller/different family) than GROQ_MODEL, the
