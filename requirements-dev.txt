@@ -1,0 +1,6 @@
+# Dev/CI-only dependencies — not needed at runtime on Render.
+# Install with: pip install -r requirements.txt -r requirements-dev.txt
+pytest
+httpx
+flake8
+black

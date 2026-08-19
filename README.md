@@ -1,5 +1,9 @@
 # MediAssist — RBAC Medical Chatbot (v2 rebuild)
 
+[![CI/CD](https://github.com/anitkumarmaity1-hash/medical-assistant/actions/workflows/ci-cd.yml/badge.svg)](https://github.com/anitkumarmaity1-hash/medical-assistant/actions/workflows/ci-cd.yml)
+[![Python 3.12](https://img.shields.io/badge/python-3.12-blue.svg)](https://www.python.org/)
+[![Deployed on Render](https://img.shields.io/badge/deployed-render.com-46E3B7.svg)](https://render.com)
+
 Rebuilt from the original codebase + audit. This README maps every change
 back to the instruction that requested it, and covers setup/deployment.
 
@@ -126,6 +130,70 @@ index your PDFs into Pinecone before chatting.
    `API_BASE_URL` env var to match it, then redeploy the Streamlit service.
 5. Free-tier Render instances spin down when idle and cold-start on the next
    request — the first `/chat` after idle may take ~30–60s.
+
+## CI/CD Pipeline
+
+Every push runs an automated pipeline before anything reaches production —
+see `.github/workflows/ci-cd.yml`.
+
+```
+push/PR → lint + unit tests → docker build check → (main only) deploy to Render
+```
+
+**1. Lint & Test** (`test` job) — runs on every push and pull request:
+- `flake8` fails the build on real errors (syntax errors, undefined names);
+  full style issues are reported but non-blocking.
+- `pytest` runs the offline test suite (`evaluation/test_meta_conversation.py`,
+  `evaluation/test_app_smoke.py`) — no Mongo/Pinecone/Groq credentials
+  needed, since every external client in this codebase (`core/groq_client.py`,
+  `database/db_handler.py`, `vectordb/pinecone_handler.py`) is instantiated
+  lazily, not at import time.
+- An import smoke test confirms `main.app` boots cleanly with no secrets set.
+
+**2. Docker Build Check** (`docker-build` job) — builds the `Dockerfile`
+image (not pushed anywhere) to catch container-level breakage — a missing
+system dependency, a bad `COPY`, etc. — before it can reach a deploy.
+
+**3. Deploy** (`deploy` job) — only on a direct push to `main`, and only if
+both jobs above pass. Triggers Render's **Deploy Hooks** for both services
+via `curl`, so a failing test or a build that won't containerize can never
+ship, even though Render itself would otherwise deploy on every push.
+
+### One-time setup to enable auto-deploy
+
+1. In the Render dashboard, open **each** service (`mediassist-api` and
+   `mediassist-streamlit`) → **Settings** → copy its **Deploy Hook** URL.
+2. In GitHub: repo → **Settings → Secrets and variables → Actions** → add:
+   - `RENDER_DEPLOY_HOOK_API` — the API service's deploy hook URL
+   - `RENDER_DEPLOY_HOOK_STREAMLIT` — the Streamlit service's deploy hook URL
+3. Still in Render, turn **Auto-Deploy OFF** for both services (Settings →
+   Auto-Deploy). This hands deploy control entirely to the GitHub Actions
+   gate above — otherwise Render would deploy on every push regardless of
+   whether CI passed.
+4. (Optional but recommended) Repo → **Settings → Branches** → add a branch
+   protection rule for `main` requiring the `Lint & Test` and
+   `Docker Build Check` status checks to pass before merging.
+
+Until step 2 is done, the `deploy` job runs but no-ops with a warning — CI
+still fully lints and tests every push either way.
+
+### Manual LLM evaluation (`.github/workflows/llm-eval.yml`)
+
+`evaluation/test_live_judge.py` makes real Groq API calls to sanity-check
+the LLM-as-judge prompt itself (faithful vs. hallucinated vs. off-topic
+answers), so it's intentionally **not** part of the automatic pipeline —
+running it on every push would burn free-tier quota. Trigger it manually
+from the **Actions** tab (`workflow_dispatch`) before a deploy that touches
+`chat_handler.py` or `live_judge.py`; it needs a `GROQ_API_KEY` repo secret.
+
+### Running the same checks locally
+
+```bash
+pip install -r requirements.txt -r requirements-dev.txt
+flake8 . --select=E9,F63,F7,F82          # critical lint errors only
+pytest -v                                 # same suite CI runs
+docker build -t mediassist-api .          # same build CI runs
+```
 
 ## Notes on the free-tier trade-offs (item 13)
 

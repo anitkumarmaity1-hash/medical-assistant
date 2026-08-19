@@ -1,0 +1,33 @@
+name: LLM Evaluation (manual)
+
+# This suite makes REAL Groq API calls (it's testing the LLM-as-judge
+# itself), so it's manual-trigger only — never on every push — to avoid
+# burning API quota on a free-tier key. Run it before a deploy that
+# touches chat_handler.py, live_judge.py, or the judge prompt.
+on:
+  workflow_dispatch: {}
+
+jobs:
+  live-judge-eval:
+    name: Run live_judge sanity suite
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v4
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: "pip"
+
+      - name: Install dependencies
+        run: |
+          python -m pip install --upgrade pip
+          pip install -r requirements.txt
+
+      - name: Run evaluation/test_live_judge.py
+        env:
+          GROQ_API_KEY: ${{ secrets.GROQ_API_KEY }}
+          GROQ_JUDGE_MODEL: "openai/gpt-oss-20b"
+        run: python -m evaluation.test_live_judge
