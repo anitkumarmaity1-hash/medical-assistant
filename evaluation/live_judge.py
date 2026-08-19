@@ -3,6 +3,8 @@
 # (chat/chat_handler.py Step 9), replacing the old offline/batch judge
 # in evaluator.py (items 9, 10). Toggle with ENABLE_LIVE_JUDGE=false in
 # the environment if you need to cut Groq calls for free-tier quota
+# (item 13).
+#
 # AUDIT FIXES:
 #   STEP4 item 2 — the judge now uses GROQ_JUDGE_MODEL, a different
 #     model (typically smaller/different family) than GROQ_MODEL, the
@@ -30,6 +32,7 @@
 #     medical chatbot from answering.
 
 import json
+from typing import Optional
 from datetime import datetime, timezone
 from core.groq_client import get_groq_client, GROQ_JUDGE_MODEL
 
@@ -38,7 +41,7 @@ PASS_THRESHOLD = 70
 
 
 def persist_judge_verdict(question: str, role: str, quality: dict,
-                          session_id: str = None) -> None:
+                          session_id: Optional[str] = None) -> None:
     """
     Persists one judge verdict to Mongo's `judge_verdicts` collection —
     same lazy-connection pattern as database/db_handler.py. Never
@@ -130,7 +133,11 @@ Respond with ONLY valid JSON, no markdown fences:
             temperature=0.0,
             max_tokens=200
         )
-        raw = response.choices[0].message.content.strip()
+        # .content is Optional[str] per the Groq SDK's types — an empty
+        # judge response should fail open (see module docstring) via the
+        # except block below, not crash on .strip(). json.loads("")
+        # raises, which this function's except-clause already catches.
+        raw = (response.choices[0].message.content or "").strip()
 
         if "```json" in raw:
             raw = raw.split("```json")[1].split("```")[0].strip()

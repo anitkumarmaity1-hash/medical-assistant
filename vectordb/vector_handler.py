@@ -61,6 +61,7 @@ import logging
 import hashlib
 import numpy as np
 import re
+from typing import Optional, List
 from dotenv import load_dotenv
 
 # silence noisy pypdf warnings
@@ -201,7 +202,7 @@ class HFAPIEmbedder:
         raise RuntimeError("HF API failed after 3 retries")
 
 
-def verify_embedding_parity(sample_texts: list = None, cosine_threshold: float = 0.98) -> dict:
+def verify_embedding_parity(sample_texts: Optional[List[str]] = None, cosine_threshold: float = 0.98) -> dict:
     """
     Empirically checks that local (Colab) embeddings and production
     (HF API) embeddings of the SAME text agree — items 6-7. Nothing in
@@ -233,7 +234,8 @@ def verify_embedding_parity(sample_texts: list = None, cosine_threshold: float =
         model_kwargs={"device": "cpu"},
         encode_kwargs={"normalize_embeddings": True}
     )
-    hf_client = InferenceClient(model="pritamdeka/S-PubMedBert-MS-MARCO", token=HF_TOKEN)
+    hf_client = InferenceClient(
+        model="pritamdeka/S-PubMedBert-MS-MARCO", token=HF_TOKEN)
 
     def _cosine(a, b):
         a, b = np.array(a), np.array(b)
@@ -427,11 +429,13 @@ def search_docs(query: str,
 
     if not hybrid:
         results = dense_results[:k]
-        docs = [Document(page_content=r["text"], metadata=r["metadata"]) for r in results]
+        docs = [Document(page_content=r["text"], metadata=r["metadata"])
+                for r in results]
         print(f"   Found: {len(docs)} chunks (dense-only)")
         return docs
 
-    bm25_results = bm25_search(query, accessible_roles=accessible, top_k=pool_size)
+    bm25_results = bm25_search(
+        query, accessible_roles=accessible, top_k=pool_size)
 
     if not dense_results and not bm25_results:
         print("   Found: 0 chunks")
@@ -449,7 +453,8 @@ def search_docs(query: str,
         if len(kept) < MIN_CHUNKS_KEPT:
             kept = fused[:MIN_CHUNKS_KEPT]
         if len(kept) != len(fused):
-            print(f"   ✂️  Score-delta cutoff: {len(fused)} → {len(kept)} chunks kept")
+            print(
+                f"   ✂️  Score-delta cutoff: {len(fused)} → {len(kept)} chunks kept")
         fused = kept
 
     docs = []
@@ -461,7 +466,8 @@ def search_docs(query: str,
         meta["retrieval_score"] = r["rrf_score"]
         docs.append(Document(page_content=r["text"], metadata=meta))
 
-    print(f"   Found: {len(docs)} chunks (hybrid RRF: {len(dense_results)} dense + {len(bm25_results)} bm25)")
+    print(
+        f"   Found: {len(docs)} chunks (hybrid RRF: {len(dense_results)} dense + {len(bm25_results)} bm25)")
     return docs
 
 
@@ -477,7 +483,8 @@ def load_all_pdfs(data_folder: str) -> list:
     returned alongside the documents so the caller can act on them
     (e.g. surface them in the notebook output).
     """
-    pdf_files = sorted(f for f in os.listdir(data_folder) if f.endswith('.pdf'))
+    pdf_files = sorted(f for f in os.listdir(
+        data_folder) if f.endswith('.pdf'))
     print(f"📚 Found {len(pdf_files)} PDFs")
 
     documents = []
@@ -489,7 +496,8 @@ def load_all_pdfs(data_folder: str) -> list:
             pages = PyMuPDFLoader(path).load()
             for page in pages:
                 page.page_content = _normalize_whitespace(page.page_content)
-                page.metadata['source_file'] = page.metadata.get('source', filename)
+                page.metadata['source_file'] = page.metadata.get(
+                    'source', filename)
             documents.extend(pages)
             print(f"   ✅ {filename}: {len(pages)} pages")
         except Exception as e:
@@ -505,8 +513,12 @@ def load_all_pdfs(data_folder: str) -> list:
     # Attach the failure report to the return value without breaking
     # existing callers that only unpack a list: documents is still a
     # plain list; failures are available via load_all_pdfs.last_failures
-    # for a notebook cell to inspect immediately after the call.
-    load_all_pdfs.last_failures = failures
+    # for a notebook cell to inspect immediately after the call. This is
+    # a deliberate dynamic attribute on the function object itself (a
+    # well-known Python pattern), which static type checkers don't model
+    # for plain functions — hence the targeted ignore rather than
+    # reshaping the return type and breaking those existing callers.
+    load_all_pdfs.last_failures = failures  # type: ignore[attr-defined]
     return documents
 
 
@@ -528,7 +540,8 @@ def chunk_documents(documents: list, role_map: dict) -> list:
     used everywhere else (item 2).
     """
     filenames_present = {
-        os.path.basename(doc.metadata.get('source_file', doc.metadata.get('source', '')))
+        os.path.basename(doc.metadata.get(
+            'source_file', doc.metadata.get('source', '')))
         for doc in documents
     }
     unmapped = sorted(f for f in filenames_present if f not in role_map)
@@ -546,7 +559,8 @@ def chunk_documents(documents: list, role_map: dict) -> list:
         if not set(r if isinstance(r, list) else [r]) <= set(VALID_CONTENT_ROLES)
     }
     if invalid_roles:
-        raise ValueError(f"chunk_documents(): invalid role(s) in role_map: {invalid_roles}")
+        raise ValueError(
+            f"chunk_documents(): invalid role(s) in role_map: {invalid_roles}")
 
     splitter = RecursiveCharacterTextSplitter(
         chunk_size=CHUNK_SIZE, chunk_overlap=CHUNK_OVERLAP,
@@ -593,7 +607,8 @@ def add_pdf_with_multiple_roles(pdf_path: str, roles: list) -> int:
     """
     invalid = [r for r in roles if r not in VALID_CONTENT_ROLES]
     if invalid:
-        raise ValueError(f"add_pdf_with_multiple_roles(): invalid role(s): {invalid}")
+        raise ValueError(
+            f"add_pdf_with_multiple_roles(): invalid role(s): {invalid}")
 
     print(f"\n📄 Adding '{os.path.basename(pdf_path)}' for roles: {roles}")
     loader = PyMuPDFLoader(pdf_path)
@@ -613,7 +628,8 @@ def add_pdf_with_multiple_roles(pdf_path: str, roles: list) -> int:
     tagged = []
     for idx, chunk in enumerate(base_chunks):
         chunk.metadata.update({
-            "role": list(roles),                     # list-valued (item 2) — ONE vector, N roles
+            # list-valued (item 2) — ONE vector, N roles
+            "role": list(roles),
             "source": filename,
             "specialty": filename.replace('.pdf', ''),
             "chunk_id": idx,
@@ -654,7 +670,8 @@ def add_pdf_with_multiple_roles(pdf_path: str, roles: list) -> int:
         import vectordb.bm25_index as bm25_mod
         bm25_mod._bm25_index = None
         bm25_mod._bm25_entries = None
-        print(f"✅ BM25 corpus updated with '{filename}' ({len(new_entries)} chunks)")
+        print(
+            f"✅ BM25 corpus updated with '{filename}' ({len(new_entries)} chunks)")
     except Exception as e:
         print(f"   ⚠️  Could not update BM25 corpus for '{filename}': {e} "
               f"(dense/Pinecone retrieval is unaffected — only keyword "

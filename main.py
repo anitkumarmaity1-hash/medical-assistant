@@ -78,7 +78,12 @@ app = FastAPI(
 # crashed with "JSONDecodeError: Expecting value: line 1 column 1 (char 0)"
 # — exactly the error reported at login/signup.
 app.state.limiter = limiter
-app.add_exception_handler(RateLimitExceeded, _rate_limit_exceeded_handler)
+# This is slowapi's own documented, standard integration pattern
+# (https://slowapi.readthedocs.io). Starlette's ExceptionHandler stub is
+# typed for a generic Exception while slowapi's handler is typed
+# specifically to RateLimitExceeded, so the type checker flags a
+# mismatch that doesn't exist at runtime — hence the targeted ignore.
+app.add_exception_handler(RateLimitExceeded, _rate_limit_exceeded_handler)  # type: ignore[arg-type]
 app.add_middleware(SlowAPIMiddleware)
 
 # ─── Site-wide Basic Auth gate (for private beta testing) ───────────

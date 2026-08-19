@@ -18,7 +18,12 @@ from core.rbac import ROLE_ACCESS  # single source of truth (core/rbac.py)
 load_dotenv()
 
 PINECONE_API_KEY = os.getenv("PINECONE_API_KEY")
-PINECONE_INDEX = os.getenv("PINECONE_INDEX")
+# Default matches .env.example — keeps this typed as `str` (not
+# `Optional[str]`) for every call below that requires a real index name,
+# while PINECONE_API_KEY deliberately has no default: a missing key
+# should fail loudly the first time Pinecone is actually called, not be
+# silently papered over.
+PINECONE_INDEX = os.getenv("PINECONE_INDEX", "medical-assistant")
 # PubMedBERT embedding size
 DIMENSION = 768
 # vectors per upsert call
@@ -86,9 +91,13 @@ def search_pinecone(query_vector: list, role: str, k: int = 8) -> list:
     for match in results.matches:
         if match.score < 0.35:                                    # drop low-relevance noise
             continue
+        # Pinecone's SDK types match.metadata as Optional — a match
+        # should always carry the metadata we upserted, but guard
+        # against the type-level possibility rather than assume it.
+        metadata = match.metadata or {}
         docs.append({
-            "text": match.metadata.get("text", ""),
-            "metadata": match.metadata,
+            "text": metadata.get("text", ""),
+            "metadata": metadata,
             "score": match.score
         })
 

@@ -27,6 +27,7 @@ import json
 import time
 import hashlib
 from collections import OrderedDict
+from typing import Optional, List, Dict, Any
 from dotenv import load_dotenv
 
 from chat.guardrails import (
@@ -176,7 +177,7 @@ def _apply_synonym_booster(question: str, llm_expansion: str) -> str:
     return llm_expansion
 
 
-def expand_and_classify_query(question: str, role: str, history_turns: list = None) -> dict:
+def expand_and_classify_query(question: str, role: str, history_turns: Optional[List[Dict[str, Any]]] = None) -> dict:
     """
     ONE Groq call that (a) resolves follow-up/pronoun references against
     recent conversation history into a STANDALONE question, (b) expands
@@ -324,7 +325,12 @@ Now resolve, classify, and expand: "{question}" """
             max_tokens=200,
             seed=42
         )
-        raw = response.choices[0].message.content.strip()
+        # Groq's SDK types .content as Optional[str] (a model could, in
+        # principle, return an empty/refused completion with no text) —
+        # fall back to "" rather than crashing on .strip(), which the
+        # json.loads() below will then correctly reject and route into
+        # the except-block fallback further down.
+        raw = (response.choices[0].message.content or "").strip()
         raw = _strip_json_fences(raw)
         parsed = json.loads(raw)
 
@@ -499,7 +505,7 @@ def _format_history(history_turns: list) -> str:
 
 
 def build_cot_prompt(question: str, context_chunks: list, role: str,
-                      history_turns: list = None) -> str:
+                      history_turns: Optional[List[Dict[str, Any]]] = None) -> str:
     """
     Explicit chain-of-thought prompt: the model must emit a REASONING
     block (which chunks are relevant, which claims are supported)
@@ -626,7 +632,13 @@ def call_groq(system_prompt: str, user_prompt: str,
         # encourage covering new ground
         presence_penalty=0.3
     )
-    answer = response.choices[0].message.content.strip()
+    content = response.choices[0].message.content
+    if content is None:
+        # Extremely rare (e.g. the model returned only a refusal with
+        # no text body) — surface it as an explicit, catchable error
+        # instead of silently returning an empty answer to the user.
+        raise ValueError("Groq returned an empty completion (no message content).")
+    answer = content.strip()
     return _dedupe_repeated_lines(answer)
 
 
@@ -770,7 +782,7 @@ def answer_meta_conversation_question(question: str, all_turns: list) -> str:
 # ─────────────────────────────────────────────────────────────────
 
 def chat(question: str, role: str, username: str = "",
-         session_id: str = None) -> dict:
+         session_id: Optional[str] = None) -> dict:
     """
     Full production RAG pipeline:
 

@@ -23,7 +23,8 @@ from rank_bm25 import BM25Okapi
 BM25_CORPUS_PATH = os.getenv("BM25_CORPUS_PATH", "vectordb/bm25_corpus.json")
 
 _bm25_index = None       # cached BM25Okapi instance
-_bm25_entries = None     # cached list of {"chunk_id", "source", "text"} aligned with the index
+# cached list of {"chunk_id", "source", "text"} aligned with the index
+_bm25_entries = None
 
 
 def _tokenize(text: str) -> list:
@@ -60,7 +61,8 @@ def build_bm25_corpus(chunks: list) -> None:
     with open(BM25_CORPUS_PATH, "w") as f:
         json.dump(entries, f)
 
-    print(f"✅ BM25 corpus persisted: {len(entries)} chunks → {BM25_CORPUS_PATH}")
+    print(
+        f"✅ BM25 corpus persisted: {len(entries)} chunks → {BM25_CORPUS_PATH}")
 
 
 def load_bm25_index():
@@ -110,7 +112,11 @@ def bm25_search(query: str, accessible_roles: list, top_k: int = 20) -> list:
     Returns [] if no corpus has been built yet.
     """
     bm25, entries = load_bm25_index()
-    if bm25 is None:
+    # load_bm25_index() always returns (None, None) together (see its
+    # docstring) — checking both here, not just bm25, lets the type
+    # checker narrow `entries` from Optional[list] to list for the rest
+    # of this function, matching what's actually guaranteed at runtime.
+    if bm25 is None or entries is None:
         return []
 
     accessible_set = set(accessible_roles)

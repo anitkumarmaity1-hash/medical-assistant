@@ -30,6 +30,7 @@
 #     floor already applied upstream.
 
 import re
+from typing import Optional, List, Dict, Any
 
 EMERGENCY_KEYWORDS = [
     "chest pain", "heart attack", "stroke", "can't breathe",
@@ -101,7 +102,7 @@ CRISIS_RESPONSE = (
 )
 
 
-def detect_emergency(question: str, classifier_hint: dict = None) -> bool:
+def detect_emergency(question: str, classifier_hint: Optional[Dict[str, Any]] = None) -> bool:
     """
     True if the question contains any general emergency-indicating
     phrase (chest pain, stroke, overdose, etc — NOT self-harm, see
@@ -120,7 +121,7 @@ def detect_emergency(question: str, classifier_hint: dict = None) -> bool:
     return keyword_hit or hint_hit
 
 
-def detect_self_harm(question: str, classifier_hint: dict = None) -> bool:
+def detect_self_harm(question: str, classifier_hint: Optional[Dict[str, Any]] = None) -> bool:
     """
     True if the question indicates self-harm/suicide risk — kept
     separate from detect_emergency() (item 5) so the caller can route
@@ -198,7 +199,7 @@ def check_refusal(answer: str) -> bool:
     return False
 
 
-def format_confidence(chunks_used: int, sources: list, scores: list = None) -> str:
+def format_confidence(chunks_used: int, sources: List[str], scores: Optional[List[float]] = None) -> str:
     """
     Builds a simple 🟢/🟡/🔴 confidence line.
 

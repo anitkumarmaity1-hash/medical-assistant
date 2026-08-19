@@ -119,8 +119,10 @@ async def upload_document(
     upload a new medical PDF: saves it to data/ and indexes it into
     Pinecone immediately.
     """
-    # Only PDFs are accepted
-    if not file.filename.endswith(".pdf"):
+    # FastAPI types UploadFile.filename as Optional[str] — a multipart
+    # request can genuinely omit it. Reject that case explicitly instead
+    # of letting .endswith() raise on None further down.
+    if not file.filename or not file.filename.endswith(".pdf"):
         raise HTTPException(
             status_code=status.HTTP_400_BAD_REQUEST,
             detail="Only PDF files are supported."
