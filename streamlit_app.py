@@ -214,6 +214,27 @@ def api_get(path: str, **kwargs):
         return None
 
 
+def safe_json(resp, fallback: str) -> dict:
+    """resp.json() blindly assumes the body is JSON. If the backend ever
+    returns something else — an HTML error page from a cold-starting
+    Render service, a plain-text 500, a 502 from the proxy — that raises
+    requests.exceptions.JSONDecodeError and crashes the whole Streamlit
+    script (this was the root cause of the login/signup crash: an
+    unwired rate limiter made the backend return a plain-text 500).
+    This never raises: on a bad body it falls back to a message that
+    includes the actual status code so the real problem is visible."""
+    try:
+        return resp.json()
+    except ValueError:
+        snippet = resp.text.strip().replace("\n", " ")
+        if len(snippet) > 160:
+            snippet = snippet[:160] + "…"
+        return {
+            "detail": f"{fallback} (server returned HTTP {resp.status_code}"
+            f"{': ' + snippet if snippet else ' with an empty body'})"
+        }
+
+
 @st.cache_data(ttl=15, show_spinner=False)
 def check_backend_status(base_url: str) -> bool:
     try:
@@ -228,8 +249,8 @@ def try_login(username, password, admin=False):
     resp = api_post(path, json={"username": username, "password": password})
     if resp is None:
         return
+    data = safe_json(resp, "Login failed.")
     if resp.status_code == 200:
-        data = resp.json()
         st.session_state.token = data["access_token"]
         st.session_state.refresh_token = data["refresh_token"]
         st.session_state.username = data["username"]
@@ -239,7 +260,7 @@ def try_login(username, password, admin=False):
         persist_to_query_params()
         st.rerun()
     else:
-        st.error(resp.json().get("detail", "Login failed."))
+        st.error(data.get("detail", "Login failed."))
 
 
 def try_signup(username, password, role):
@@ -247,11 +268,11 @@ def try_signup(username, password, role):
         "/auth/signup", json={"username": username, "password": password, "role": role})
     if resp is None:
         return
+    data = safe_json(resp, "Signup failed.")
     if resp.status_code == 200:
-        st.success(resp.json().get(
-            "message", "Signed up! You can now log in."))
+        st.success(data.get("message", "Signed up! You can now log in."))
     else:
-        st.error(resp.json().get("detail", "Signup failed."))
+        st.error(data.get("detail", "Signup failed."))
 
 
 def send_chat(question: str):
@@ -268,9 +289,10 @@ def send_chat(question: str):
         st.rerun()
         return None
     if resp.status_code != 200:
-        st.error(resp.json().get("detail", "Something went wrong."))
+        st.error(safe_json(resp, "Something went wrong.").get(
+            "detail", "Something went wrong."))
         return None
-    data = resp.json()
+    data = safe_json(resp, "Something went wrong.")
     # keep multi-turn memory going
     st.session_state.session_id = data["session_id"]
     persist_to_query_params()
@@ -296,24 +318,25 @@ def send_upload(file, role_tag: str):
                     data={"role_tag": role_tag}, files=files)
     if resp is None:
         return
+    data = safe_json(resp, "Upload failed.")
     if resp.status_code == 200:
-        st.success(resp.json().get("message", "Uploaded!"))
+        st.success(data.get("message", "Uploaded!"))
     else:
-        st.error(resp.json().get("detail", "Upload failed."))
+        st.error(data.get("detail", "Upload failed."))
 
 
 def list_sessions() -> list:
     resp = api_get("/chat/sessions", headers=auth_headers())
     if resp is None or resp.status_code != 200:
         return []
-    return resp.json().get("sessions", [])
+    return safe_json(resp, "Could not load sessions.").get("sessions", [])
 
 
 def load_session_transcript(session_id: str, set_view: bool = True):
     resp = api_get(f"/chat/sessions/{session_id}", headers=auth_headers())
     if resp is None or resp.status_code != 200:
         return
-    turns = resp.json().get("turns", [])
+    turns = safe_json(resp, "Could not load conversation.").get("turns", [])
     messages = []
     for t in turns:
         messages.append({"role": "user", "content": t["question"]})

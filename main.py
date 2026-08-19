@@ -21,6 +21,14 @@ from contextlib import asynccontextmanager
 # /auth/signup, /auth/login, /auth/admin-login
 from auth.auth_routes import router as auth_router
 from chat.chat_routes import router as chat_router          # /chat, /upload
+# rate limiter: every route decorated with @limiter.limit(...) needs
+# this wired into the app (state + middleware + exception handler) or
+# it raises an unhandled AttributeError the instant that route is hit
+# — see the FIX block below main.py's app.add_middleware(CORSMiddleware...)
+from slowapi import _rate_limit_exceeded_handler
+from slowapi.errors import RateLimitExceeded
+from slowapi.middleware import SlowAPIMiddleware
+from core.limiter import limiter
 
 
 @asynccontextmanager
@@ -56,6 +64,22 @@ app = FastAPI(
     version="2.0.0",
     lifespan=lifespan
 )
+
+# FIX: every route in auth_routes.py / chat_routes.py is decorated with
+# @limiter.limit(...), but that decorator only works if the SAME limiter
+# instance is registered on app.state, its middleware is installed, and
+# a handler exists for the RateLimitExceeded it raises. None of that was
+# done before — core/limiter.py built the Limiter object, but nothing
+# ever attached it to `app`. The result: the very first request to any
+# rate-limited endpoint (signup, login, admin-login, refresh, logout,
+# chat, upload) raised an uncaught AttributeError, which Starlette's
+# default handler turns into a plain-text (non-JSON) 500 response. The
+# Streamlit frontend then called resp.json() on that plain-text body and
+# crashed with "JSONDecodeError: Expecting value: line 1 column 1 (char 0)"
+# — exactly the error reported at login/signup.
+app.state.limiter = limiter
+app.add_exception_handler(RateLimitExceeded, _rate_limit_exceeded_handler)
+app.add_middleware(SlowAPIMiddleware)
 
 # ─── Site-wide Basic Auth gate (for private beta testing) ───────────
 # Set SITE_USERNAME / SITE_PASSWORD in env to enable this gate.
@@ -95,6 +119,21 @@ app.add_middleware(
     CORSMiddleware,
     allow_origins=["*"], allow_methods=["*"], allow_headers=["*"]
 )
+
+# Defense-in-depth: Starlette's built-in fallback for an unhandled
+# exception returns a plain-text body, not JSON. Every route in this
+# app returns JSON (and the frontend always calls resp.json()), so any
+# *future* uncaught bug would reproduce the same crash the limiter bug
+# just caused. This guarantees a JSON body no matter what breaks.
+@app.exception_handler(Exception)
+async def unhandled_exception_handler(request: Request, exc: Exception):
+    print(f"❌ Unhandled error on {request.method} {request.url.path}: {exc!r}")
+    return Response(
+        status_code=500,
+        media_type="application/json",
+        content='{"detail": "Internal server error. Please try again."}',
+    )
+
 
 # mounts /auth/* endpoints
 app.include_router(auth_router)
