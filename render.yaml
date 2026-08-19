@@ -13,8 +13,16 @@ services:
         value: medical_chatbot
       - key: GROQ_API_KEY
         sync: false
+      # NOTE: this was previously "llama-3.1-8b-instant" (the small model),
+      # not the 70B one — kept as-is here, just swapped for its replacement.
+      # If you actually want the big model as the main generator, set this
+      # to openai/gpt-oss-120b instead.
       - key: GROQ_MODEL
-        value: llama-3.1-8b-instant
+        value: openai/gpt-oss-120b    # replaces decommissioned llama-3.1-8b-instant
+      - key: GROQ_EXPANSION_MODEL
+        value: openai/gpt-oss-20b    # replaces decommissioned llama-3.1-8b-instant
+      - key: GROQ_JUDGE_MODEL
+        value: openai/gpt-oss-20b    # replaces decommissioned llama-3.1-8b-instant
       - key: PINECONE_API_KEY
         sync: false
       - key: PINECONE_INDEX

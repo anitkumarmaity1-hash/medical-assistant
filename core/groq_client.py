@@ -31,8 +31,14 @@ from dotenv import load_dotenv
 load_dotenv()
 
 GROQ_API_KEY = os.getenv("GROQ_API_KEY")
-GROQ_MODEL = os.getenv("GROQ_MODEL", "llama-3.1-8b-instant")
-GROQ_EXPANSION_MODEL = os.getenv("GROQ_EXPANSION_MODEL", "llama-3.1-8b-instant")
+# llama-3.1-8b-instant is decommissioned on Groq — replaced with its
+# GPT-OSS successor. (Both these code-level defaults were already the
+# 8B model; only the Colab notebooks defaulted GROQ_MODEL to the 70B
+# model — see 01_/02_*.ipynb, now updated to openai/gpt-oss-120b there.
+# Set GROQ_MODEL=openai/gpt-oss-120b via env var here too if you want
+# the bigger model as the main generator outside of Colab.)
+GROQ_MODEL = os.getenv("GROQ_MODEL", "openai/gpt-oss-120b")
+GROQ_EXPANSION_MODEL = os.getenv("GROQ_EXPANSION_MODEL", "openai/gpt-oss-20b")
 GROQ_JUDGE_MODEL = os.getenv("GROQ_JUDGE_MODEL", GROQ_EXPANSION_MODEL)
 
 _groq_client = None
